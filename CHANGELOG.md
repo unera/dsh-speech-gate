@@ -6,6 +6,19 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-11-30
+
+### Fixed
+
+- **The settings service is read through `ctx.get` inside the injection, not as
+  `child.settings`.** 0.4.6 reached the injected callback and still wrote nothing:
+  a bare property read on the child context resolved to nothing in Cordis 4.2,
+  while the same service is reachable through `ctx.get` — the door the rest of
+  this package already uses for `settings` and `credentials`. With both halves
+  present (`settings=есть, entry=есть`) the write now lands.
+- A successful write is logged (`имена ключей записаны в профиль: …`): a silent
+  success cannot be told from a silent failure in the journal.
+
 ## [0.4.6] - 2026-11-30
 
 ### Fixed

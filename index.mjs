@@ -586,10 +586,11 @@ async function persistVolatileWhenReady(ctx, patch, { timeoutMs = 30_000 } = {})
     timer?.unref?.();
     try {
       ctx.inject(['settings'], (child) => {
-        // The service comes from the child, the profile entry from the plugin's
-        // own context: a child fibre has no `entry` of its own, so resolving the
-        // id through it made this write a silent `false` on every start.
-        void persistWith(child?.settings, ctx, patch)
+        // The service comes from the child (read through `ctx.get`, the same door
+        // every other service is read through here — a bare `child.settings`
+        // resolved to nothing), the profile entry from the plugin's own context:
+        // a child fibre has no `entry` of its own.
+        void persistWith(readService(child, 'settings'), ctx, patch)
           .then((saved) => finish(saved))
           .catch(() => finish(false));
         return () => {};
@@ -1455,12 +1456,20 @@ export function apply(ctx, config = {}) {
   const warn = typeof ctx?.logger?.warn === 'function'
     ? (message) => ctx.logger.warn(message)
     : (message) => console.warn(`[dsh-speech-gate] ${message}`);
+  const logInfo = typeof ctx?.logger?.info === 'function'
+    ? (message) => ctx.logger.info(message)
+    : () => {};
   if (Object.keys(added).length > 0) {
     // Written once, then read back from the profile: a generated name must not
     // change between runs, and a person may edit it there deliberately.
     void persistVolatileWhenReady(ctx, { apiKeyRefs: { ...stored, ...added } })
       .then((saved) => {
-        if (saved) return;
+        if (saved) {
+          // The other half of the warning below: a silent success is a success
+          // nobody can verify from the log.
+          logInfo(`имена ключей записаны в профиль: ${Object.keys(added).join(', ')}`);
+          return;
+        }
         // Say which half is missing: a service that never mounted and a profile
         // entry without a usable id look the same from the outside, and the fix
         // differs.
