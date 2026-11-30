@@ -27,7 +27,9 @@ test('the manifest declares a web client half next to the bundle', async () => {
   const manifest = await loadJson('package.json')
 
   assert.equal(manifest.name, '@dr-co/dsh-speech-gate')
-  assert.equal(manifest.version, '0.4.3')
+  // The version moves with every release; pinning it here only made the suite
+  // fail on the release commit itself.
+  assert.match(manifest.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u)
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.deepEqual(manifest.dsh.client, {
     inject: ['@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-settings'],

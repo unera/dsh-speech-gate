@@ -6,6 +6,21 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-11-30
+
+### Fixed
+
+- **Generated credential names are written to the profile again.** The names were
+  persisted through a one-shot `ctx.get('settings')` during `apply`, and on DSH
+  0.2.3 that finds nothing: the settings service mounts after the plugins that
+  use it, because it waits for the config editor and the profile context. The
+  write now waits for the service through `ctx.inject(['settings'], …)`, bounded
+  by a timeout so a host without it still reports the failure instead of hanging.
+  Until now every restart regenerated the names from the ids and said so in a
+  warning: `имена ключей не записаны в профиль (…): нет сервиса настроек`.
+- The packaging test no longer pins the package version, which made the suite
+  fail on the release commit itself; it checks the shape of the version instead.
+
 ## [0.4.4] - 2026-11-30
 
 ### Fixed

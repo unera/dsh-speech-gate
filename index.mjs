@@ -539,12 +539,62 @@ export function assignApiKeyRefs(providers, stored = {}) {
  * @returns whether the patch reached the profile.
  */
 async function persistVolatile(ctx, patch) {
-  const settings = readService(ctx, 'settings');
+  return persistWith(readService(ctx, 'settings'), ctx, patch);
+}
+
+/**
+ * The same write against a service that is already in hand.
+ * @param settings - the settings service, or null.
+ * @param ctx - the context owning the profile entry (a child context is fine).
+ * @param patch - the volatile fields to merge.
+ * @returns whether the patch reached the profile.
+ */
+async function persistWith(settings, ctx, patch) {
   if (typeof settings?.update !== 'function') return false;
   const entryId = ctx?.fiber?.entry?.options?.id;
   if (typeof entryId !== 'string' || entryId === '') return false;
   await settings.update(entryId, patch);
   return true;
+}
+
+/**
+ * Write once the settings service is there, not merely when `apply` runs.
+ *
+ * `dsh-settings` mounts after the plugins that use it — it waits for the config
+ * editor and the profile context — so a one-shot `ctx.get('settings')` during
+ * `apply` finds nothing and the generated names are never written. Waiting for
+ * the service through `ctx.inject` is what the Host offers for exactly this,
+ * and the wait is bounded: a settings service that never arrives resolves to
+ * `false` so the caller still reports the failure instead of hanging.
+ * @param ctx - plugin context.
+ * @param patch - the volatile fields to merge.
+ * @param options.timeoutMs - how long to wait for the service.
+ * @returns whether the patch reached the profile.
+ */
+async function persistVolatileWhenReady(ctx, patch, { timeoutMs = 30_000 } = {}) {
+  if (await persistVolatile(ctx, patch)) return true;
+  if (typeof ctx?.inject !== 'function') return false;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    timer?.unref?.();
+    try {
+      ctx.inject(['settings'], (child) => {
+        void persistWith(child?.settings, child, patch)
+          .then((saved) => finish(saved))
+          .catch(() => finish(false));
+        return () => {};
+      });
+    } catch {
+      finish(false);
+    }
+  });
 }
 
 /**
@@ -1405,7 +1455,7 @@ export function apply(ctx, config = {}) {
   if (Object.keys(added).length > 0) {
     // Written once, then read back from the profile: a generated name must not
     // change between runs, and a person may edit it there deliberately.
-    void persistApiKeyRefs(ctx, { ...stored, ...added })
+    void persistVolatileWhenReady(ctx, { apiKeyRefs: { ...stored, ...added } })
       .then((saved) => {
         if (saved) return;
         warn(`имена ключей не записаны в профиль (${Object.keys(added).join(', ')}): нет сервиса настроек или записи профиля — имя будет выводиться из id при каждом запуске`);
