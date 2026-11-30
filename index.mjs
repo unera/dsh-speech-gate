@@ -140,6 +140,36 @@ function stringList(value, field) {
 }
 
 /**
+ * The current value behind a `volatile()` config field.
+ *
+ * The loader hands such a field to `apply` as a live reference — an object with a
+ * `get()` that returns the value — because the profile may edit it while the
+ * process runs. Anything else (a plain value, a Host that does not use live
+ * references) is returned untouched.
+ * @param value - whatever arrived at `config[field]`.
+ * @returns the value itself.
+ */
+function readVolatile(value) {
+  try {
+    if (value !== null && typeof value === 'object' && typeof value.get === 'function') return value.get();
+  } catch {
+    // A reference that refuses to be read is not a map; the caller gets it as is
+    // and its own shape check decides.
+  }
+  return value;
+}
+
+/**
+ * A plain object, or an empty one — never an array, a function or a reference.
+ * @param value - something that should be a map from the profile.
+ * @returns the map, or `{}`.
+ */
+function asMap(value) {
+  const plain = readVolatile(value);
+  return plain !== null && typeof plain === 'object' && !Array.isArray(plain) ? plain : {};
+}
+
+/**
  * The languages this record advertises, with `auto` among them.
  *
  * The Host's registry rejects a provider that does not accept the `auto` hint,
@@ -1453,12 +1483,12 @@ function watchFor(ctx, services, callback) {
  */
 export function apply(ctx, config = {}) {
   const { providers } = normalizeConfig(config);
-  const stored = config?.apiKeyRefs !== null && typeof config?.apiKeyRefs === 'object' && !Array.isArray(config.apiKeyRefs)
-    ? config.apiKeyRefs
-    : {};
-  const storedEnabled = config?.enabledById !== null && typeof config?.enabledById === 'object' && !Array.isArray(config.enabledById)
-    ? config.enabledById
-    : {};
+  // A `volatile()` field reaches `apply` as a live reference — an object with a
+  // `get()` that yields the current value — not as the plain object the profile
+  // shows. Reading it as a map put that reference itself into the write, and the
+  // Host refused it: `Config $.apiKeyRefs.get contains a function`.
+  const stored = asMap(readVolatile(config?.apiKeyRefs));
+  const storedEnabled = asMap(readVolatile(config?.enabledById));
   // The names travel with the records: the card, the store and `resolveApiKey()`
   // all ask the same object what a secret is called.
   const { providers: keyed, added } = assignApiKeyRefs(providers, stored);

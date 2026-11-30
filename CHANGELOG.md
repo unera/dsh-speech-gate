@@ -6,6 +6,19 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-11-30
+
+### Fixed
+
+- **A `volatile()` field is read through its live reference.** The refusal printed
+  by 0.4.8 named the real cause: `Config $.apiKeyRefs.get contains a function`.
+  On DSH 0.2.3 the loader hands a volatile field to `apply` as a live reference —
+  an object whose `get()` yields the current value — not as the plain map the
+  profile shows. The store was read as that reference, so the write carried the
+  wrapper and its function and the Host refused it. `apiKeyRefs` and
+  `enabledById` are now unwrapped before use (`readVolatile`/`asMap`), which also
+  means a value edited in the profile between restarts is picked up live.
+
 ## [0.4.8] - 2026-11-30
 
 ### Fixed
