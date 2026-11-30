@@ -6,6 +6,19 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-11-30
+
+### Fixed
+
+- **The profile write resolves the entry through the plugin's own context.** 0.4.5
+  waited for the settings service through `ctx.inject(['settings'], …)` but then
+  read the profile entry id from the *child* fibre, which has no entry of its own:
+  the write returned `false` on every start and the names were regenerated again.
+  The service still comes from the child; the id comes from the plugin.
+- The warning now names which half was missing (`settings=есть/нет`,
+  `entry=есть/нет`), because a service that never mounted and an entry without a
+  usable id look identical from the outside and are fixed differently.
+
 ## [0.4.5] - 2026-11-30
 
 ### Fixed

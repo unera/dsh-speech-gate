@@ -586,7 +586,10 @@ async function persistVolatileWhenReady(ctx, patch, { timeoutMs = 30_000 } = {})
     timer?.unref?.();
     try {
       ctx.inject(['settings'], (child) => {
-        void persistWith(child?.settings, child, patch)
+        // The service comes from the child, the profile entry from the plugin's
+        // own context: a child fibre has no `entry` of its own, so resolving the
+        // id through it made this write a silent `false` on every start.
+        void persistWith(child?.settings, ctx, patch)
           .then((saved) => finish(saved))
           .catch(() => finish(false));
         return () => {};
@@ -1458,7 +1461,13 @@ export function apply(ctx, config = {}) {
     void persistVolatileWhenReady(ctx, { apiKeyRefs: { ...stored, ...added } })
       .then((saved) => {
         if (saved) return;
-        warn(`имена ключей не записаны в профиль (${Object.keys(added).join(', ')}): нет сервиса настроек или записи профиля — имя будет выводиться из id при каждом запуске`);
+        // Say which half is missing: a service that never mounted and a profile
+        // entry without a usable id look the same from the outside, and the fix
+        // differs.
+        warn(`имена ключей не записаны в профиль (${Object.keys(added).join(', ')}): `
+          + `settings=${typeof readService(ctx, 'settings')?.update === 'function' ? 'есть' : 'нет'}, `
+          + `entry=${typeof ctx?.fiber?.entry?.options?.id === 'string' ? 'есть' : 'нет'} `
+          + '— имя будет выводиться из id при каждом запуске');
       })
       .catch((error) => warn(`имена ключей не записаны в профиль: ${error?.message ?? error}`));
   }
