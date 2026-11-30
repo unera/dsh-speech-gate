@@ -572,8 +572,13 @@ async function persistWith(settings, ctx, patch) {
  * @returns whether the patch reached the profile.
  */
 async function persistVolatileWhenReady(ctx, patch, { timeoutMs = 30_000 } = {}) {
-  if (await persistVolatile(ctx, patch)) return true;
-  if (typeof ctx?.inject !== 'function') return false;
+  try {
+    if (await persistVolatile(ctx, patch)) return { saved: true };
+  } catch (error) {
+    // The service was there and refused the write; that answer is worth keeping.
+    return { saved: false, error };
+  }
+  if (typeof ctx?.inject !== 'function') return { saved: false, reason: 'no-inject' };
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value) => {
@@ -582,7 +587,7 @@ async function persistVolatileWhenReady(ctx, patch, { timeoutMs = 30_000 } = {})
       clearTimeout(timer);
       resolve(value);
     };
-    const timer = setTimeout(() => finish(false), timeoutMs);
+    const timer = setTimeout(() => finish({ saved: false, reason: 'timeout' }), timeoutMs);
     timer?.unref?.();
     try {
       ctx.inject(['settings'], (child) => {
@@ -591,12 +596,16 @@ async function persistVolatileWhenReady(ctx, patch, { timeoutMs = 30_000 } = {})
         // resolved to nothing), the profile entry from the plugin's own context:
         // a child fibre has no `entry` of its own.
         void persistWith(readService(child, 'settings'), ctx, patch)
-          .then((saved) => finish(saved))
-          .catch(() => finish(false));
+          .then((saved) => finish(saved
+            ? { saved: true }
+            : { saved: false, reason: 'nothing-to-write-with' }))
+          // Never swallow this one: the refusal is the whole answer, and losing
+          // it is what made three releases chase the wrong half.
+          .catch((error) => finish({ saved: false, error }));
         return () => {};
       });
-    } catch {
-      finish(false);
+    } catch (error) {
+      finish({ saved: false, error });
     }
   });
 }
@@ -1463,8 +1472,8 @@ export function apply(ctx, config = {}) {
     // Written once, then read back from the profile: a generated name must not
     // change between runs, and a person may edit it there deliberately.
     void persistVolatileWhenReady(ctx, { apiKeyRefs: { ...stored, ...added } })
-      .then((saved) => {
-        if (saved) {
+      .then((outcome) => {
+        if (outcome?.saved) {
           // The other half of the warning below: a silent success is a success
           // nobody can verify from the log.
           logInfo(`имена ключей записаны в профиль: ${Object.keys(added).join(', ')}`);
@@ -1476,7 +1485,9 @@ export function apply(ctx, config = {}) {
         warn(`имена ключей не записаны в профиль (${Object.keys(added).join(', ')}): `
           + `settings=${typeof readService(ctx, 'settings')?.update === 'function' ? 'есть' : 'нет'}, `
           + `entry=${typeof ctx?.fiber?.entry?.options?.id === 'string' ? 'есть' : 'нет'} `
-          + '— имя будет выводиться из id при каждом запуске');
+          + `reason=${outcome?.reason ?? 'none'}`
+          + (outcome?.error ? `, error=${outcome.error?.message ?? outcome.error}` : '')
+          + ' — имя будет выводиться из id при каждом запуске');
       })
       .catch((error) => warn(`имена ключей не записаны в профиль: ${error?.message ?? error}`));
   }

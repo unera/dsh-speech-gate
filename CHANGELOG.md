@@ -6,6 +6,17 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-11-30
+
+### Fixed
+
+- **The refusal is no longer swallowed.** 0.4.7 read the service through
+  `ctx.get`, reached `settings.update`, and still reported nothing written: the
+  `.catch(() => finish(false))` inside the injection turned a real refusal into a
+  bare "not written", which is why the previous two releases chased the wrong
+  half. The outcome now carries `reason` (`no-inject`, `timeout`,
+  `nothing-to-write-with`) or the error itself, and the warning prints it.
+
 ## [0.4.7] - 2026-11-30
 
 ### Fixed
