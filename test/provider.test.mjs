@@ -365,7 +365,22 @@ test('provider yandex is selected by config and owns its key name', async () => 
   await settle();
   assert.equal(registered.length, 1);
   assert.equal(registered[0].info.id, 'yandex');
-  assert.deepEqual(registered[0].info.languages, ['ru']);
+  // The Host's registry refuses a provider that does not accept its `auto`
+  // hint, so the configured language is advertised next to it.
+  assert.deepEqual(registered[0].info.languages, ['ru', 'auto']);
+});
+
+test('a provider advertises the auto hint and never forwards it upstream', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, async json() { return { text: 'привет' }; } };
+  };
+  const options = one({ backend: 'api', baseUrl: 'http://127.0.0.1:8000/v1', model: 'whisper-1' });
+  await transcribeViaApi({ ...options, __apiKey: 'secret' }, {
+    audio: canonicalWav(0.2), language: 'auto',
+  }, undefined, { fetchImpl });
+  assert.equal(calls[0].options.body.get('language'), null, 'auto is omitted, not sent as a language');
 });
 
 test('yandex language codes are region-qualified', () => {

@@ -52,6 +52,11 @@ export const Config = Schema.object({
 });
 
 const DEFAULT_LANGUAGES = Object.freeze(['ru', 'en']);
+// The Host reserves `auto` for "let the recognizer decide" and refuses to
+// register a provider whose `info.languages` does not accept it. Our records
+// name the languages they are meant for, so the value is added on the way to
+// the registry and resolved back to a real language before any request.
+const AUTO_LANGUAGE = 'auto';
 const SAMPLE_RATE = 16_000;
 const BYTES_PER_SAMPLE = 2;
 const WAV_HEADER_BYTES = 44;
@@ -132,6 +137,21 @@ function stringList(value, field) {
   if (value === undefined) return DEFAULT_LANGUAGES;
   if (!Array.isArray(value) || value.length === 0) throw invalid(`${field} must be a non-empty array`);
   return Object.freeze(value.map((entry) => requireString(entry, field)));
+}
+
+/**
+ * The languages this record advertises, with `auto` among them.
+ *
+ * The Host's registry rejects a provider that does not accept the `auto` hint,
+ * so a record configured for `ru` alone would never be registered at all. A
+ * record that already names `auto` keeps one copy of it.
+ * @param languages - the configured languages, already validated.
+ * @returns a frozen list that always contains `auto`.
+ */
+function advertisedLanguages(languages) {
+  return languages.includes(AUTO_LANGUAGE)
+    ? languages
+    : Object.freeze([...languages, AUTO_LANGUAGE]);
 }
 
 // Hosts whose model connector already stores the secret this recognizer needs.
@@ -950,7 +970,9 @@ export async function transcribeViaApi(options, input, signal, { fetchImpl = fet
   form.append('model', options.model);
   form.append('response_format', 'json');
   const language = input.language || options.language;
-  if (language) form.append('language', language);
+  // `auto` is the Host's hint, not a value an endpoint understands: omitting the
+  // field is exactly how an OpenAI-compatible service is asked to detect it.
+  if (language && language !== AUTO_LANGUAGE) form.append('language', language);
   for (const [fieldName, value] of Object.entries(options.extraFields)) form.append(fieldName, String(value));
   const response = await fetchImpl(`${options.baseUrl}/audio/transcriptions`, {
     method: 'POST',
@@ -1151,7 +1173,10 @@ export function joinTranscripts(parts) {
 export async function transcribeViaSpeechKit(options, input, signal, { fetchImpl = fetch, encode = encodeOggOpus } = {}) {
   const key = options.__apiKey ?? '';
   const endpoint = options.endpoint ?? YANDEX_STT_ENDPOINT;
-  const lang = yandexLanguage(input.language || options.language);
+  const requested = input.language || options.language;
+  // SpeechKit has no `auto`: the configured language stands in for it, and only
+  // when the record names none does the package default apply.
+  const lang = yandexLanguage(requested === AUTO_LANGUAGE ? options.language : requested);
   const budget = operationBudget(signal, options.timeoutMs);
 
   const post = async (payload, format) => {
@@ -1234,7 +1259,10 @@ export function runCommand(options, input, signal, { spawnImpl = spawn } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-speech-'));
   const inputPath = join(directory, 'audio.wav');
   writeFileSync(inputPath, input.audio);
-  const language = input.language || options.language || '';
+  const requested = input.language || options.language || '';
+  // A command-line recognizer receives a real language code, never the Host's
+  // `auto` hint: the configured language replaces it, empty otherwise.
+  const language = requested === AUTO_LANGUAGE ? (options.language ?? '') : requested;
   const args = options.args.map((entry) => entry
     .replaceAll('{input}', inputPath)
     .replaceAll('{language}', language)
@@ -1285,7 +1313,7 @@ export function createProvider(options, ctx) {
       id: options.id,
       name: options.displayName,
       location: options.location,
-      languages: options.languages,
+      languages: advertisedLanguages(options.languages),
     },
     async transcribe(input, signal) {
       const elapsed = timed();

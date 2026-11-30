@@ -168,7 +168,10 @@ test('the README install section matches what the package really does', async ()
 
 test('npm pack ships lib/client.js and routes.mjs — the lesson from the previous release', async () => {
   const { stdout } = await run('npm', ['pack', '--dry-run', '--json'], { cwd: root, timeout: 120_000 })
-  const [report] = JSON.parse(stdout)
+  // npm 11 answers with an array of reports, npm 12 with an object keyed by
+  // package name: accept both instead of pinning the test to one npm major.
+  const parsed = JSON.parse(stdout)
+  const [report] = Array.isArray(parsed) ? parsed : Object.values(parsed)
   const packed = report.files.map((file) => file.path)
 
   for (const file of ['index.mjs', 'routes.mjs', 'lib/client.js', 'cordis.patch.yml']) {

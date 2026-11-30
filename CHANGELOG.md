@@ -6,6 +6,24 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-11-30
+
+### Fixed
+
+- A recognizer is registered again on DSH 0.2.3 and later. The Host's speech
+  registry refuses a provider whose `info.languages` does not contain its `auto`
+  hint: `Speech provider <id> must accept the language hint auto`. The record
+  advertised only the configured languages (`['ru', 'en']` by default), so every
+  recognizer — Yandex SpeechKit with a working key included — was rejected and
+  the card reported it as unavailable. The advertised list now carries `auto`
+  next to the configured languages, and the hint never reaches a service:
+  an OpenAI-compatible endpoint is asked to detect the language by omitting the
+  field, SpeechKit falls back to the configured language, and a local command
+  receives a real code instead of the word `auto`.
+- `npm pack --json` is read in both shapes: npm 11 answers with an array of
+  reports, npm 12 with an object keyed by package name, and the packaging test
+  pinned the old one.
+
 ## [0.4.3] - 2026-11-16
 
 ### Fixed
